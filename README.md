@@ -21,8 +21,8 @@ $ ./bin/gen_char_table src/char_table.c
 
 ### Dependencies
 
-The main executable depends on `ncurses`. The utility to build the character 
-table depends on `freetype2`, and looks for 
+The main executable depends on `ncurses`, and it runs `ffmpeg`. The utility to
+build the character table depends on `freetype2`, and looks for 
 `/usr/share/fonts/TTF/JetBrainsMono-Regular.ttf` by defualt; this can be 
 changed by modifying the `FONT_PATH` macro.
 
