@@ -113,15 +113,16 @@ static inline float get_secs_since(struct timespec start_time) {
 
 static int stream_read_block(void *buffer, size_t size, FILE *stream) {
 
+  clearerr(stream);
   size_t is_read = fread(buffer, size, 1, stream);
+  if (feof(stream))
+    return 0;
   if (is_read == 0) {
     int err = ferror(stream);
     if (err) {
-      log_error("fread: %s\n", strerror(err));
-      return 0;
+      log_error("fread: %d %s\n", err, strerror(err));
+      return -1;
     }
-    if (feof(stream))
-      return 0;
   }
   return 1;
 }
@@ -285,10 +286,9 @@ void *sound_thread_proc(void *arg) {
 
   struct thread_context *ctx = arg;
 
-  int is_running = 1;
-  while (is_running) {
+  for (;;) {
     if (!sound_play_next_period(&ctx->sound))
-      is_running = 0;
+      break;
   }
 
   snd_pcm_drain(ctx->sound.alsa_handle);
@@ -311,12 +311,24 @@ static int dispatch_sound_thread(struct thread_context *ctx) {
     return 0;
   }
 
-  rc = pthread_detach(ctx->id);
+  return 1;
+}
+
+static int close_sound_thread(struct thread_context *ctx) {
+
+  int rc = pthread_cancel(ctx->id);
+  if (rc != 0) {
+    log_error("pthread_cancel: %s\n", strerror(rc));
+    return 0;
+  }
+
+  rc = pthread_join(ctx->id, NULL);
   if (rc != 0) {
     log_error("pthread_join: %s\n", strerror(rc));
     return 0;
   }
 
+  pclose(ctx->sound.source);
   return 1;
 }
 
@@ -350,32 +362,30 @@ int main(int argc, char **argv) {
   if (!dispatch_sound_thread(&thread_ctx))
     exit(EXIT_FAILURE);
 
-  int is_running = 1;
-  while (is_running) {
+  for (;;) {
 
     char ch = getch();
     if (ch == 'q' || ch == '\033')
-      is_running = 0;
-
-    if (!stream_read_block(video.screen, video.bufsz, video.frame_stream)) {
-      is_running = 0;
       break;
-    }
 
     int width, height;
     getmaxyx(stdscr, height, width);
     width = MAX(width - 2 * SCREEN_PAD, 0);
     height = MAX(height - 2 * SCREEN_PAD, 0);
-    render_next_frame(video.screen, width, height, dt);
+
+    int rc = stream_read_block(video.screen, video.bufsz, video.frame_stream);
+    if (rc == 0)
+      break;
+    if (rc > 0)
+      render_next_frame(video.screen, width, height, dt);
 
     float now = get_secs_since(start_time);
     dt = now - prev_frame_time_s;
     prev_frame_time_s = now;
   }
 
-  pclose(thread_ctx.sound.source);
   pclose(video.frame_stream);
+  close_sound_thread(&thread_ctx);
   endwin();
-
   exit(EXIT_SUCCESS);
 }
