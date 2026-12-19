@@ -6,8 +6,7 @@ Bad Apple in the terminal. Currently only works on linux.
 
 ```shell
 $ ./build.sh
-```
-```shell
+
 $ ./bin/badapple
 ```
 
