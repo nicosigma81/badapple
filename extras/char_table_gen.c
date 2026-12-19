@@ -11,6 +11,8 @@
 #define MIN(a, b) (((a) < (b)) ? (a) : (b))
 #define MAX(a, b) (((a) > (b)) ? (a) : (b))
 
+#define FONT_PATH "/usr/share/fonts/TTF/JetBrainsMono-Regular.ttf"
+
 static char g_value_to_char[256] = {};
 
 static int make_char_value_map() {
@@ -24,8 +26,7 @@ static int make_char_value_map() {
     return 0;
   }
 
-  error = FT_New_Face(library, "/usr/share/fonts/TTF/JetBrainsMono-Regular.ttf",
-                      0, &face);
+  error = FT_New_Face(library, FONT_PATH, 0, &face);
   if (error) {
     fprintf(stderr, "ERROR: FT_NewFace\n");
     return 0;
