@@ -1,6 +1,7 @@
 #include <errno.h>
 #include <limits.h>
 #include <pthread.h>
+#include <stdarg.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
@@ -67,12 +68,24 @@ struct thread_context {
   struct sound sound;
 };
 
+static inline void log_error(char *fmt, ...) {
+
+  fprintf(stderr, "ERROR: ");
+
+  va_list ap;
+  va_start(ap, fmt);
+  vfprintf(stderr, fmt, ap);
+  va_end(ap);
+
+  fprintf(stderr, "\n");
+}
+
 static inline struct timespec get_time() {
 
   struct timespec now = {};
   int rc = clock_gettime(CLOCK_REALTIME, &now);
   if (rc != 0) {
-    fprintf(stderr, "ERROR: clock_gettime: %s\n", strerror(rc));
+    log_error("clock_gettime: %s", strerror(rc));
     exit(EXIT_FAILURE);
   }
 
@@ -104,8 +117,8 @@ static int stream_read_block(void *buffer, size_t size, FILE *stream) {
   if (is_read == 0) {
     int err = ferror(stream);
     if (err) {
-      fprintf(stderr, "ERROR: fread: %s\n", strerror(err));
-      return -1;
+      log_error("fread: %s\n", strerror(err));
+      return 0;
     }
     if (feof(stream))
       return 0;
@@ -118,7 +131,7 @@ static int init_video(struct video *video) {
   video->bufsz = FRAMEBUFFER_SIZE;
   video->screen = malloc(video->bufsz);
   if (!video->screen) {
-    fprintf(stderr, "ERROR: malloc\n");
+    log_error("malloc\n");
     return 0;
   }
 
@@ -126,13 +139,13 @@ static int init_video(struct video *video) {
   int video_cmd_len = snprintf(video_cmd, VIDEO_CMD_MAX, VIDEO_CMD_FMT,
                                VIDEO_FRAME_WIDTH, VIDEO_FRAME_HEIGHT);
   if (video_cmd_len >= VIDEO_CMD_MAX) {
-    fprintf(stderr, "ERROR: snprintf failed to format video command.\n");
+    log_error("snprintf failed to format video command.\n");
     return 0;
   }
 
   video->frame_stream = popen(video_cmd, "r");
   if (!video->frame_stream) {
-    fprintf(stderr, "ERROR: popen: %s\n", strerror(errno));
+    log_error("popen: %s\n", strerror(errno));
     return 0;
   }
 
@@ -186,7 +199,7 @@ static int alsa_init(struct sound *sound) {
   int rc =
       snd_pcm_open(&sound->alsa_handle, "default", SND_PCM_STREAM_PLAYBACK, 0);
   if (rc < 0) {
-    fprintf(stderr, "ERROR: snd_pcm_open: %s\n", snd_strerror(rc));
+    log_error("snd_pcm_open: %s\n", snd_strerror(rc));
     return 0;
   }
 
@@ -210,7 +223,7 @@ static int alsa_init(struct sound *sound) {
 
   rc = snd_pcm_hw_params(sound->alsa_handle, sound->alsa_params);
   if (rc < 0) {
-    fprintf(stderr, "ERROR: snd_pcm_hw_params: %s\n", snd_strerror(rc));
+    log_error("snd_pcm_hw_params: %s\n", snd_strerror(rc));
     return 0;
   }
 
@@ -225,7 +238,7 @@ static int sound_start_playback(struct sound *sound) {
       snd_pcm_frames_to_bytes(sound->alsa_handle, sound->period_size);
   sound->buffer = calloc(1, sound->bufsz);
   if (!sound->buffer) {
-    fprintf(stderr, "ERROR: malloc\n");
+    log_error("malloc\n");
     return 0;
   }
 
@@ -233,13 +246,13 @@ static int sound_start_playback(struct sound *sound) {
   int sound_cmd_len = snprintf(sound_cmd, SOUND_CMD_MAX, SOUND_CMD_FMT,
                                sound->sample_rate, sound->bufsz);
   if (sound_cmd_len >= SOUND_CMD_MAX) {
-    fprintf(stderr, "ERROR: snprintf failed to format sound command.\n");
+    log_error("snprintf failed to format sound command.\n");
     return 0;
   }
 
   sound->source = popen(sound_cmd, "r");
   if (!sound->source) {
-    fprintf(stderr, "ERROR: popen: %s\n", strerror(errno));
+    log_error("popen: %s\n", strerror(errno));
     return 0;
   }
 
@@ -294,13 +307,13 @@ static int dispatch_sound_thread(struct thread_context *ctx) {
 
   int rc = pthread_create(&ctx->id, NULL, sound_thread_proc, ctx);
   if (rc != 0) {
-    fprintf(stderr, "ERROR: pthread_create: %s\n", strerror(rc));
+    log_error("pthread_create: %s\n", strerror(rc));
     return 0;
   }
 
   rc = pthread_detach(ctx->id);
   if (rc != 0) {
-    fprintf(stderr, "ERROR: pthread_join: %s\n", strerror(rc));
+    log_error("pthread_join: %s\n", strerror(rc));
     return 0;
   }
 
@@ -344,19 +357,16 @@ int main(int argc, char **argv) {
     if (ch == 'q' || ch == '\033')
       is_running = 0;
 
-    int rc = stream_read_block(video.screen, video.bufsz, video.frame_stream);
-    if (rc == 0)
+    if (!stream_read_block(video.screen, video.bufsz, video.frame_stream)) {
       is_running = 0;
-
-    if (rc > 0) {
-
-      int width, height;
-      getmaxyx(stdscr, height, width);
-      width = MAX(width - 2 * SCREEN_PAD, 0);
-      height = MAX(height - 2 * SCREEN_PAD, 0);
-
-      render_next_frame(video.screen, width, height, dt);
+      break;
     }
+
+    int width, height;
+    getmaxyx(stdscr, height, width);
+    width = MAX(width - 2 * SCREEN_PAD, 0);
+    height = MAX(height - 2 * SCREEN_PAD, 0);
+    render_next_frame(video.screen, width, height, dt);
 
     float now = get_secs_since(start_time);
     dt = now - prev_frame_time_s;
